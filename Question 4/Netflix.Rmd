@@ -1,0 +1,240 @@
+---
+title: "Netflix"
+output:
+  html_document: default
+  pdf_document: default
+date: "2026-06-17"
+---
+
+```{r}
+#Loading the data and the packages
+
+library(tidyverse)
+
+library(tidytext)
+
+library(janitor)
+library(stringr)
+library(scales)
+library(lubridate)
+
+library(wordcloud)
+
+library(tm)
+library(dplyr)
+
+library(skimr)
+library(ggplot2)
+library(tidyr)
+
+Titles <- readRDS("titles.rds")
+
+Credits <- readRDS("credits.rds")
+
+Movie_Info <- read.csv("netflix_movies.csv")
+
+hbo_titles <- readRDS("HBO_titles.rds")
+```
+
+# In this part, we gain initial understanding of the data using glimpse, summary and skim
+
+```{r}
+
+glimpse (Titles)
+names (Titles)
+summary(Titles)
+
+skimr::skim(Titles)
+
+```
+
+# Looking at how netflix has expanded overtime. 
+
+```{r}
+titles_year <- Titles %>%
+  filter(!is.na(release_year)) %>%
+  count(release_year)
+
+ggplot(titles_year,
+       aes(release_year,n))+
+  geom_line(size=1)+
+  labs(
+    title="Netflix Content Through Time",
+    x="Year",
+    y="Number of Titles"
+  )+
+  theme_minimal()
+
+
+```
+#Netflix had 0 titles  until the late 1990s because it was only funded in 1997. It had a slow start because in the beginning, it was a movie rental store.  There was an introduction of subscription in 1999 but it did not make much of a difference.  The real progress happened after 2007 whewhen they launched a video streaming service then started creating their own shows in 2013. There was however a sharp decline after COVID.which makes sense because film production stopped during that time.
+
+
+
+```{r}
+
+Titles %>%
+  count(type) %>%
+  ggplot(aes(reorder(type,n),n, fill = type))+
+  geom_col()+
+  coord_flip()+
+  labs(
+    title="Netflix Content Composition",
+    x="",
+    y="Number of Titles"
+  )+
+  theme_minimal()
+
+
+```
+#The platform has more movies than series. 
+
+
+
+
+```{r}
+#Top producing countries
+country_plot <- Titles %>%
+  separate_rows(production_countries, sep=",") %>%
+  count(production_countries, sort=TRUE) %>%
+  slice_head(n=15)
+
+ggplot(country_plot,
+       aes(reorder(production_countries,n),n))+
+  geom_col()+
+  coord_flip()+
+  labs(
+    title="Top Producing Countries",
+    x="Country",
+    y="Titles"
+  )+
+  theme_minimal()
+
+```
+# Runtime analysis
+
+```{r}
+Titles %>%
+  filter(type=="MOVIE") %>%
+  ggplot(aes(runtime))+
+  geom_histogram(bins=30)+
+  labs(
+    title="Distribution of Movie Runtime",
+    x="Minutes",
+    y="Count"
+  )+
+  theme_minimal()
+
+```
+#Runtime by country (shows which countries prefers long or short movies)
+
+```{r}
+runtime_country <- Titles %>%
+  filter(type=="MOVIE") %>%
+  separate_rows(production_countries, sep=",") %>%
+  group_by(production_countries) %>%
+  summarise(
+    avg_runtime =
+      mean(runtime,na.rm=TRUE),
+    n=n()
+  ) %>%
+  filter(n > 50)
+
+ggplot(runtime_country,
+       aes(reorder(production_countries,
+                   avg_runtime),
+           avg_runtime))+
+  geom_col()+
+  coord_flip()+
+  theme_minimal()
+```
+
+
+#genre perfprmance
+
+```{r}
+genre_rating <- Titles %>%
+  separate_rows(genres, sep=",") %>%
+  group_by(genres) %>%
+  summarise(
+    avg_rating=
+      mean(imdb_score,na.rm=TRUE),
+    n=n()
+  ) %>%
+  filter(n>20)
+
+ggplot(genre_rating,
+       aes(reorder(genres,
+                   avg_rating),
+           avg_rating))+
+  geom_col()+
+  coord_flip()+
+  theme_minimal()
+
+```
+#Clean description
+
+```{r}
+description_words <- Titles %>%
+  select(id,description) %>%
+  unnest_tokens(word,description) %>%
+  anti_join(stop_words)
+
+```
+#most common words
+```{r}
+description_words %>%
+  count(word,sort=TRUE) %>%
+  slice_head(n=20) %>%
+  ggplot(aes(reorder(word,n),n))+
+  geom_col()+
+  coord_flip()+
+  theme_minimal()
+
+```
+
+#word cloud
+
+```{r}
+description_words %>%
+  count(word,sort=TRUE) %>%
+  with(
+    wordcloud(
+      word,
+      n,
+      max.words=100
+    )
+  )
+```
+#Only shows us the most common words on netflix
+
+#Netflix vs HBO
+
+```{r}
+
+comparison <- tibble(
+ platform=c("Netflix","HBO"),
+ rating=c(
+   mean(Titles$imdb_score,
+        na.rm=TRUE),
+   mean(hbo_titles$imdb_score,
+        na.rm=TRUE)
+ )
+)
+
+ggplot(comparison,
+       aes(platform,rating , fill = platform))+
+ geom_col()
+
+```
+## IN CONCLUSION 
+Netflix content expanded drastically after 2010 when their streaming services took off.
+The United States contributes the largest share of content while content from India has the longest run time.
+Most movies cluster around a standard run time, which is around 100 minutes. 
+Crime, family and drama are the dominating genres.
+Some genres outperform others significantly in ratings.
+HBO may produce less content but is higher rated than Netflix. 
+
+
+
+

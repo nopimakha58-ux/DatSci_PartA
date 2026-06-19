@@ -1,0 +1,351 @@
+---
+title: "Coffee"
+output:
+  html_document: default
+  pdf_document: default
+date: "2026-06-17"
+---
+
+#In this chuck, we will load the data and the packages
+```{r setup}
+
+library(tidyverse)
+library(janitor)
+library(readr)
+library(stringi)
+
+load_coffee <- function(path){
+
+  read_csv(
+    path,
+    locale = locale(encoding = "UTF-8"),
+    show_col_types = FALSE
+  ) %>%
+    clean_names() %>%
+    mutate(
+    across(
+    where(is.character),
+    ~ stringi::stri_trans_general(
+          .x,
+          "Latin-ASCII"
+        )
+      )
+    )
+
+}
+
+Coffee <- load_coffee(
+  "Coffee.csv"
+)
+
+glimpse(Coffee)
+dim(Coffee)
+skimr::skim(Coffee)
+```
+#There are 2095 obsevations in this dataset and 12 columns. 10 of which are charecters and 2 are numeric. We have 15 missing roast values and 2 missing from desc_3. The missing values account for less than 1% of the observations so we are not dropping them.  They will also not cause any problems in further analysis. Infact as we progress, we realise that R treated them as a separate group. The coffees with missing roast information had an average rating of 93.5.
+
+## Audit block does the exact same thing as skim,  but it returns a summary. You know there are 17 missing values but you do not know which ones. So skim is more informative but audit showcases the creation of the function. 
+
+```{r}
+
+audit_data <- function(df){
+
+  tibble(
+    rows = nrow(df),
+    cols = ncol(df),
+    missing =
+      sum(is.na(df))
+  )
+
+}
+
+audit_data(Coffee)
+
+```
+
+## After audit function above gives the summary, this code will give us the names of the missing values. Skim is a combination of these 2 functions.
+
+```{r}
+
+Coffee %>%
+  summarise(
+    across(
+      everything(),
+      ~ sum(is.na(.))
+    )
+  ) %>%
+  pivot_longer(
+    everything(),
+    names_to = "variable",
+    values_to = "missing"
+  ) %>%
+  arrange(desc(missing))
+```
+
+#What is available from the suppliers? 
+
+```{r}
+supplier_table <-  Coffee %>% 
+    count(roaster, sort = TRUE)
+
+supplier_table
+```
+#This is a list of other Roasters and the number of coffees they had reviewed in the dataset. The entrepreneur could also ask them to supply her incase the importers are late or the roasters have excess supply.  
+
+
+
+
+```{r Summary statistics }
+summary(Coffee$rating)
+summary(Coffee$cost_per_100g)
+table(Coffee$roast)
+
+```
+
+#Distributions of ratings
+```{r}
+ggplot(
+  Coffee,
+  aes(rating )
+) +
+  geom_histogram(bins = 25) +
+  theme_minimal() +
+  labs(
+    title = "Distribution of Coffee Ratings",
+    x = "Rating",
+    y = "Count"
+  )
+```
+# This is consistentt with the summary statistics, more than half of the sample score between 92 and 94 so this is normally distributed.  This is an indication of the quality of coffee this sample contains. The tails of this distribution are really thin, meaning we do not have that many outliers.This means that the roasters all sell quality coffee that satisfies most people.  
+
+
+```{r}
+#distribution of prices
+
+ggplot(
+  Coffee,
+  aes(cost_per_100g)
+) +
+  geom_histogram(bins = 30) +
+  theme_minimal()
+
+```
+#According to the summary statistics, the mean is higher than the median meaning the price distribution has a strong positive skewness. Coffee prices are dispersed. The normal price could be 5.86 but the quality of some make it 9.32 per 100g. It is the small number of expensive coffees that are raising the average price. 
+
+
+#Top countries- identifies the countries most represented in the review sample
+```{r}
+Coffee %>%
+  count(origin_1,
+        sort = TRUE) %>%
+  slice_head(n = 15) %>%
+  ggplot(
+    aes(
+      reorder(origin_1,n),
+      n
+    )
+  ) +
+  geom_col() +
+  coord_flip() +
+  theme_minimal()+
+    labs( title = "Most Common Coffee Origin",
+          x = "Origin",
+          y = "Number of coffees"
+        
+    )
+```
+#These are our top coffee growing origins from which the beans in the dataset we sourced. I would advice her to be specific in her order because the Guji and Yirgacheffe are both in Ethopia so ordering from Ethopia is not the same as ordering from the top 2 regions.
+
+
+#Average rating by country
+```{r}
+country_rating <- Coffee %>%
+  group_by(loc_country) %>%
+  summarise(
+    avg_rating =
+      mean(rating),
+    n=n()
+  ) %>%
+  filter(n >= 5)
+
+ggplot(
+  country_rating,
+  aes(
+    reorder(
+      loc_country,
+      avg_rating
+    ),
+    avg_rating,
+    fill = loc_country
+  )
+) +
+  geom_col() +
+  coord_flip()
+ 
+
+```
+#The average rating seems to be the same across countries, with the only exception being Guatamala.  It is the only one that is visibly lower than all the other countries. I cannot advice the entrepreneur to look at the methods of any specific country because there seems to be a universal way that works for all of them. 
+
+
+#Roast level analysis
+```{r}
+
+Coffee %>%
+  group_by(roast) %>%
+  summarise(
+    avg_rating =
+      mean(rating,
+           na.rm=TRUE),
+    n=n()
+  )
+
+ggplot(
+  Coffee,
+  aes(roast,
+      rating, 
+      fill = roast)
+
+     ) +
+  geom_boxplot()+
+  theme_minimal()+
+  labs(
+      title = "Coffee ratings by roast type",
+      x = "Roast type",
+      y = "coffee Rating"
+  )
+
+```
+#The dark roast has the lowest rating with the median average of 87. The ratings of this roast is more spread out. The rest of the roasts have a median of 92-94 meaning the consumer preference is similar across those groups. The dark roast is the only one below 90. Meaning they prefer it least.
+However, Medium light dominates this sample so if I had to advice my client, I would advice to get the light roasts, especially the medium light be cause it is a crowd favourite. 
+
+#Prices vs rating
+```{r}
+ggplot(
+  Coffee,
+  aes(
+    cost_per_100g,
+    rating
+  )
+) +
+  geom_point(alpha=.5) +
+  geom_smooth(
+    method="lm"
+  ) +
+  theme_minimal()
+
+summary(Coffee$cost_per_100g)
+```
+This will answer the question, are consumers paying more for coffee because it is better or because of the brand, and the conclusion I have come to is that they pay for the brand because in the chunk above, we discovered that the coffee ratings are roughly the same across the board.Regardless of how expensive they are. There are roasts that  cost less than 50 dollars but have a higher rating than ones that cost more than 100.
+
+
+
+
+#Text analysis
+```{r}
+Coffee %>% count (desc_1, sort = TRUE) %>% 
+    slice_head(n =15)
+```
+
+
+```{r}
+Coffee %>% count (desc_2, sort = TRUE) %>% 
+    slice_head(n =15)
+```
+
+
+```{r}
+Coffee %>% count (desc_3, sort = TRUE) %>% 
+    slice_head(n =15)
+```
+
+
+```{r}
+all_descriptors <- Coffee %>% 
+    select(desc_1, desc_2, desc_3) %>% 
+    pivot_longer(everything(),
+                 values_to = "descriptor") %>% 
+    filter(!is.na(descriptor))
+
+descriptor_counts <- all_descriptors %>% 
+    count(descriptor, sort = TRUE)
+
+descriptor_counts %>% 
+    slice_head(n = 20)
+```
+
+#Now that the descriptors are all in one dataset, we plot the most common descriptors
+```{r}
+descriptor_counts %>% 
+    slice_head(n = 20) %>% 
+    ggplot(
+        aes(
+            reorder(descriptor, n ),
+            n,
+            fill = descriptor
+        )
+    ) +
+    
+    geom_col()+
+   # coord_flip()+
+    theme_minimal()+
+    theme(
+        legend.position = "none"
+    ) +
+    labs(
+        title = "Most common coffee descriptors",
+        x = "Descriptor",
+        y = "Frequency"
+    )
+
+```
+
+
+
+```{r}
+Coffee <- Coffee %>%
+  unite(
+    description,
+    desc_1,
+    desc_2,
+    desc_3,
+    sep = " ",
+    na.rm = TRUE
+  )
+
+library(tidytext)
+
+Coffee %>%
+  unnest_tokens(
+    word,
+    description
+  ) %>%
+  anti_join(stop_words) %>%
+  count(word,
+        sort=TRUE)
+```
+
+
+```{r}
+cor(Coffee$cost_per_100g,
+    Coffee$rating,
+    use = "complete.obs")
+
+Coffee %>%
+  group_by(roast) %>%
+  summarise(
+    avg_rating =
+      mean(rating,
+           na.rm = TRUE),
+    n = n()
+  ) %>%
+  arrange(desc(avg_rating))
+
+```
+
+#The correlation between expensive coffee and high rating is 0.26.It is positive but it is weak, indicating that expensive coffees do not necessarily mean they are better. Therefore price on its own is not a good quality indicator eventhough it peforms better on average. 
+
+#The rating fall as the roast becomes darker which supports the conclusion earlier that people prefer light roasts to the dark roasts. the lighter roasts have an average rating of 93 while the darker ones have an average of 88. (However, the sample has only 5 dark roasts so this interpretation could be a bit unfair.)
+
+
+
+

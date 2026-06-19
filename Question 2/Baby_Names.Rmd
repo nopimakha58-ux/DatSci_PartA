@@ -1,0 +1,380 @@
+---
+title: "BabyNames"
+output:
+  html_document: default
+  pdf_document: default
+date: "2026-06-17"
+---
+
+```{r}
+
+load_rds <- function(path){
+
+  readRDS(path) %>%
+    janitor::clean_names()
+
+}
+
+baby_names <- load_rds("Baby_Names_By_US_State.rds")
+billboard  <- load_rds("charts.rds")
+hbo_titles <- load_rds("HBO_titles.rds")
+hbo_credits <- load_rds("HBO_credits.rds")
+
+```
+
+#explore babynames dataset
+
+```{r}
+glimpse(baby_names)
+
+```
+
+
+```{r}
+baby_names %>%
+  summarise(
+    observations = n(),
+    unique_names = n_distinct(name),
+    years = n_distinct(year),
+    states = n_distinct(state)
+  )
+```
+#Most popular names
+
+```{r}
+library(scales)
+top_names <- baby_names %>%
+  group_by(name) %>%
+  summarise(
+    total_births = sum(count),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(total_births)) %>%
+  slice_head(n = 20)
+
+top_names
+
+ggplot(
+  top_names,
+  aes( 
+    x = total_births,
+    reorder(name, total_births)
+  
+  )
+) +
+  geom_col( fill = "steelblue") +
+  scale_x_continuous( labels = label_number(scale = 1e-6, suffix = "M")) +
+  theme_minimal() +
+  labs(
+    title = "Most Popular Baby Names",
+    x = "Total Births(Millions)",
+    y = "Name"
+  )
+```
+
+#name persistence
+
+```{r}
+name_persistence <- baby_names %>%
+  group_by(name) %>%
+  summarise(
+    first_year = min(year),
+    last_year = max(year),
+    lifespan = last_year - first_year,
+    total_births = sum(count)
+  )
+
+summary(name_persistence$lifespan)
+
+#most persistent names
+
+name_persistence %>%
+  arrange(desc(lifespan)) %>%
+  slice_head(n = 20)
+
+```
+# Some names remained in use for a minimum of 0 years while some last for the entire period. James and John are still persistant because they are biblical and historical. Both names have been names of kings so people name their children that when they want them to become great hence the persistance. 
+
+#Name diversity
+```{r}
+name_diversity <- baby_names %>%
+  group_by(year) %>%
+  summarise(
+    unique_names = n_distinct(name)
+  )
+
+ggplot(
+  name_diversity,
+  aes(year, unique_names)
+) +
+  geom_line() +
+  theme_minimal() +
+  labs(
+    title = "Name Diversity Over Time",
+    y = "Number of Unique Names"
+  )
+#showS THAT PARENTS HAVE A WIDER POOL OF NAMES
+```
+#As time progressed, the pool of names parents could pick from steadily increased until 1973. After that time, there was a sharp imcrease in the pool size until the early 2000s. This was helpful because we stopped having 10 Marys in one room.  
+
+#Most popular name 
+```{r}
+top_yearly <- baby_names %>%
+  group_by(year) %>%
+  slice_max(
+    count,
+    n = 1,
+    with_ties = FALSE
+  ) %>%
+  select(year, name, count)
+
+top_yearly
+```
+
+#track famous names
+```{r}
+selected_names <- c(
+  "Mary",
+  "John",
+  "Sophia",
+  "Emma",
+  "Olivia"
+)
+
+baby_names %>%
+  filter(name %in% selected_names) %>%
+  group_by(year, name) %>%
+  summarise(
+    births = sum(count),
+    .groups = "drop"
+  ) %>%
+  ggplot(
+    aes(year, births, colour = name)
+  ) +
+  geom_line()+
+  theme_minimal()
+```
+
+#Mary and John had the same trajectory. They were consistently high until 1970 when they both experienced a rapid drop.  Soon after their fall, the underdogs, (Olivia, Sophia and Emma) started rising. 
+
+#We have finished the babynames, now we prepare the HBO AND BILLBOARD ANALYSIS
+
+```{r}
+baby_names %>%
+  summarise(
+    unique_names = n_distinct(name)
+  )
+
+summary(name_persistence$lifespan)
+
+glimpse(billboard)
+
+glimpse(hbo_titles)
+
+
+```
+
+
+#HBO CHARECTER EFFECT
+```{r}
+#A list of HBO names
+hbo_names <- hbo_credits %>%
+  separate_rows(character, sep = ",") %>%
+  mutate(
+    character =
+      stringr::word(character, 1)
+  ) %>%
+  filter(!is.na(character))
+
+hbo_match <- baby_names %>%
+  filter(
+    name %in%
+      unique(hbo_names$character)
+  )
+
+length(unique(hbo_match$name))
+```
+
+#The chunk above shows how many babynames correspond to HBO charecter names.
+
+```{r HBO POPULARITY EFFECT}
+top_hbo <- hbo_titles %>%
+  filter(imdb_score >= 8)
+#MERGE WITH CREDITS
+popular_characters <- hbo_credits %>%
+  semi_join(top_hbo, by = "id")
+
+top_hbo
+popular_characters
+
+```
+
+#BILLBOARD ANALYSIS
+```{r}
+billboard_names <- billboard %>%
+  mutate(
+    first_name =
+      stringr::word(artist, 1)
+  )
+
+#SEE THE NAMES THAT OVERLAP
+
+intersect(
+  unique(billboard_names$first_name),
+  unique(baby_names$name)
+)
+```
+
+#NAMES THAT FLEW OFF THE ROOOF
+```{r}
+name_growth <- baby_names %>%
+  group_by(name, year) %>%
+  summarise(
+    births = sum(count),
+    .groups = "drop"
+  ) %>%
+  group_by(name) %>%
+  summarise(
+    peak = max(births),
+    average = mean(births)
+  ) %>%
+  mutate(
+    growth_ratio = peak / average
+  ) %>%
+  arrange(desc(growth_ratio))
+
+head(name_growth, 20)
+
+#Names with high growth ratios reflect celebritirs or media influence
+```
+
+
+
+#male vs female naming trends
+```{r}
+gender_trends <- baby_names %>%
+  group_by(year, gender) %>%
+  summarise(
+    births = sum(count),
+    .groups = "drop"
+  )
+
+ggplot(
+  gender_trends,
+  aes(year, births, colour = gender)
+) +
+  geom_line() +
+  theme_minimal()
+
+```
+shows whether naming patterns differ between males and females.  And the trend indicates that there was no difference,  they moved in the same way. at the same pace. 
+
+```{r}
+summary(name_persistence$lifespan)
+
+name_persistence %>%
+  arrange(desc(lifespan)) %>%
+  slice_head(n = 20)
+
+ggplot(
+  name_persistence,
+  aes(lifespan)
+) +
+  geom_histogram(bins = 40) +
+  theme_minimal() +
+  labs(
+    title = "Distribution of Name Lifespans",
+    x = "Lifespan (Years)",
+    y = "Number of Names"
+  )
+
+```
+#it is highly dispersed, ranges from 0-104years. As mentioned above, some just make an appearance in the dataset and others stay for the whole period. 
+
+
+#These are the names that were in the dataset for less than 5 years.  the most likely to be fabs. 
+
+```{r}
+fad_names <- name_persistence %>%
+  filter(lifespan <= 5) %>%
+  arrange(desc(total_births))
+
+fad_names %>%
+  slice_head(n = 20)
+```
+
+
+```{r Visualisinng the most popular fads}
+
+top_fads <- fad_names %>%
+  slice_head(n = 15)
+
+ggplot(
+  top_fads,
+  aes(
+    reorder(name, total_births),
+    total_births
+  )
+) +
+  geom_col() +
+  coord_flip() +
+  theme_minimal() +
+  labs(
+    title = "Most Popular Short-Lived Names",
+    x = "Name",
+    y = "Total Births"
+  )
+```
+
+#compare persistent to Fads
+```{r}
+name_persistence <- name_persistence %>%
+  mutate(
+    category = case_when(
+      lifespan <= 5 ~ "Fad",
+      lifespan >= 75 ~ "Persistent",
+      TRUE ~ "Intermediate"
+    )
+  )
+
+name_persistence %>%
+  count(category)
+```
+
+```{r}
+baby_names %>%
+  filter(name == "Cataleya") %>%
+  group_by(year) %>%
+  summarise(
+    births = sum(count),
+    .groups = "drop"
+  ) %>%
+  ggplot(
+    aes(year, births)
+  ) +
+  geom_line() +
+  theme_minimal()
+
+```
+
+
+```{r}
+baby_names %>%
+  filter(name == "Neymar") %>%
+  group_by(year) %>%
+  summarise(
+    births = sum(count),
+    .groups = "drop"
+  ) %>%
+  ggplot(
+    aes(year, births)
+  ) +
+  geom_line() +
+  theme_minimal()
+
+```
+
+#Names from popular shows show a rapid increase and then they plateau(Cataleya).This is an indication that social influences can introduce new names but that does not cause them to disappear quickly.
+Neymar rises sharply, then steadily,  then sharply again.This does not follow ones typical fad trend. The dataset is a combination of fads, intermediate, and persistent names. But the fads do not seem to disappear as soon as 
+
+

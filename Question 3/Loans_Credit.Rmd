@@ -1,0 +1,224 @@
+---
+title: "Loans and credits"
+output:
+  html_document: default
+  pdf_document: default
+date: "2026-06-17"
+---
+
+```{r Loading data and packages}
+
+library(dplyr)
+
+library(tidyverse)
+
+library(janitor)
+
+library(skimr)
+
+library(tidyr)
+library(ggplot2)
+library(stringr)
+
+loans <- readRDS("loan_data.rds")
+names(loans)
+```
+
+#Now for analysis and exploration
+```{r actual loss}
+loans <- loans %>% 
+         mutate(
+                default =loan_status %in%
+                c("Charged Off", "Default")
+              )
+table (loans$loan_status)
+
+#df$is_default <- as.integer(df$loan_status %in% c('Charged Off', 'Default'))
+```
+
+
+```{r potential loss}
+# a second risk variable 
+loans <- loans %>%
+    mutate(troubled_loan = loan_status %in% 
+               c ("Charged Off", "Default", "Late(31-120 days)", "Late(16-30 ddays)", "In Grace Period"
+                  )
+           )
+
+```
+
+
+#key risk drivers for default rates
+```{r}
+loans %>% 
+    summarise( 
+        Default_Rate = mean(default, na.rm = T))
+
+```
+#8.6% of loans in the sample have the status default or charge-off.This means that most people are able to repay their loans while the minority experience financial problems and then fail to meet their obligations. This implies that lenders need to carefully consider the risk of borrowers defaulting before lending.
+
+#Does the credit grade work?
+```{r}
+grade_default <- loans %>% 
+                 group_by(grade) %>% 
+                 summarise(
+                     default_rate =
+                     mean(default,  na.rm = TRUE), 
+                     n = n()
+                 )
+grade_default
+
+ggplot(
+        grade_default, 
+        aes(grade, default_rate)
+      ) +
+    geom_col() +
+    scale_y_continuous(labels = scales::percent)
+
+```
+#The system seems to be effective because it differentiates between low risk and high risk borrowers. It appears that the grade A borrowers are low risk and the risk increases as we go from A to G.  it goes from 2% all the way to 37.9%
+
+
+```{r}
+#Difference between homeowners and non-owners
+
+Home_default <- loans %>% 
+    group_by(home_ownership) %>% 
+    summarise( default_rate = mean (default, na.rm = T))
+
+ggplot( Home_default,
+        aes(reorder(home_ownership, default_rate), default_rate)) +
+    geom_col()+
+    coord_flip()
+
+```
+#Non-owners have a higher risk of defaulting than the homeowners. It makes sense as one pays rent while the other has one less thing to worry about. The mortgage people are much less of the risk than the owners so as lenders consider who to borrow,  first preference should go to the mortgage people. 
+
+```{r}
+#employment length 
+
+loans <- loans %>% 
+    mutate (emp_length = str_remove_all( emp_length, "[^0-9]")) %>%  #removes all the charecters that are not digits.
+    mutate(
+        emp_length = as.numeric(emp_length)
+        )
+
+loans <- loans %>%  
+    mutate(employed_10plus = emp_length >=10)
+
+loans %>% 
+    group_by(employed_10plus) %>% 
+    summarise(
+              default_rate = mean(default , na.rm = TRUE)
+    )
+
+```
+
+#The people who have been employed for less than 10 years have an 8.7% chance of defaulting while the ones that have worked for more than 10 years have an 8.01% chance of defaulting.  This is a slight difference so we cannot exactly claim that people with longer employment are less risky. 
+
+#Appropriate hard-cap for DTI levels,  does it differ by state in the US.
+```{r}
+
+loans <-  loans %>% 
+    mutate( dti_band = cut (dti, 
+                            breaks = c (0, 10, 20, 30, 40, 50, Inf), 
+                            include.lowest = TRUE
+                            )
+          )
+
+dti_default <- loans %>% 
+group_by(dti_band) %>% 
+    summarise(default_rate = mean(default, na.rm = T))
+
+ggplot(
+    dti_default, aes(dti_band, default_rate)
+      )+
+        geom_col()
+
+
+```
+#The default rate increases as dti increases. The large increase in default rates beyond the 20-30 means the lenders need to be very careful beyond that point.So the Cap is needed. 
+
+
+
+```{r}
+#The differences in states
+
+state_default <- loans %>% 
+    group_by(addr_state) %>% 
+    summarise(
+        default_rate = 
+            mean(default , na.rm = TRUE),
+        n=n()
+    ) %>% 
+    filter( n > 100)
+
+#plot top 15
+
+state_default %>% 
+    arrange (desc(default_rate)) %>% 
+    slice_head(n=15) %>% 
+    ggplot(aes(reorder(addr_state, default_rate), default_rate
+               )
+           ) +
+    geom_col() +
+    coord_flip()
+```
+
+#now comparing it to Texas
+
+```{r}
+loans %>% filter(addr_state == "TX") %>% 
+        summarise(TX_default = mean(default))
+
+mean(loans$default)
+
+```
+
+#The default rate for Texas is 8.8% while the the default is 8.61% meaning defaults rates are different across states. Texas is above average which implies that they default more than the average person in the US. 
+
+
+```{r}
+#interest rate drivers
+
+rate_model <- lm (
+                  int_rate ~ grade + annual_inc + emp_length, data = loans
+                 )
+summary (rate_model)
+```
+
+#r_squared = 0.926, 92.6% of the variation in interest rates is explained by the model.  The lenders uses all the indicators that may cause defaulting to measure the price of the loan. The credit grade is the strongest predictor.
+Higher income and employment result in a lower interest rate.
+
+
+```{r}
+default_model <- glm (
+    default ~ grade + dti + annual_inc + home_ownership + emp_length,
+    family = "binomial" , 
+    data = loans
+)
+
+summary(default_model)
+
+```
+
+#conclusion
+```{r}
+broom::tidy(default_model)
+
+```
+#This is a clear indication that worse grades have a higher risk of defaulting and that home ownership categories are important.
+
+```{r}
+table (loans $ loan_status)
+
+```
+
+```{r}
+table (loans $ emp_length)
+
+```
+
+#Conclusion
+
+When evaluating borrowers, the lenders can use DTI ratios and credit grades(A-G grading).The analysis has shown that the F borrowers are more likely to default than the A borrowers therefore being more cautious when lending people from the F grade is valid.  The recommendation is not that they should be cast aside, but because they are riskier, they should offer higher reward hence, they should be charged higher interest that he person in A. 
